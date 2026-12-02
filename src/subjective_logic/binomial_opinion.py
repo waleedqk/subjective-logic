@@ -1,5 +1,5 @@
 import math
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
 from typing import Annotated, Union
 
 class BinomialOpinion:
@@ -28,8 +28,6 @@ class BinomialOpinion:
         self._uncertainty = None
         self._base_rate = None
 
-        self.float_precision = 6
-
         self.set_param('belief', belief)
         self.set_param('disbelief', disbelief)
         self.set_param('uncertainty', uncertainty)
@@ -40,19 +38,9 @@ class BinomialOpinion:
         """
         Set the value of a parameter of the opinion object.
         """
-        # 1.000000 means we want to keep up to 6 decimal places.
-        value = Decimal(value).quantize(Decimal("1.000000"), rounding=ROUND_HALF_UP)
-        setattr(self, f'_{attribute}', self._validate_value(self._set_to_zero_if_close(value, n_decimal_places=6)))
+        # Keep small nonzero uncertainties for later fusion operations.
+        setattr(self, f'_{attribute}', self._validate_value(Decimal(value)))
 
-
-    def _set_to_zero_if_close(self, value, n_decimal_places=6):
-        # Threshold for closeness to zero
-        threshold = Decimal(10) ** (-n_decimal_places)
-        if abs(value) < threshold:
-            return Decimal(0)
-        else:
-            return value
-        
     def _validate_value(self, value):
         # Validate that the input is a Decimal between 0 and 1
         if not isinstance(value, Decimal):
@@ -72,7 +60,7 @@ class BinomialOpinion:
 
     @property
     def belief(self):
-        return round(float(self._belief), self.float_precision)
+        return float(self._belief)
 
     @belief.setter
     def belief(self, value):
@@ -80,7 +68,7 @@ class BinomialOpinion:
 
     @property
     def disbelief(self):
-        return  round(float(self._disbelief), self.float_precision)
+        return float(self._disbelief)
 
     @disbelief.setter
     def disbelief(self, value):
@@ -88,7 +76,7 @@ class BinomialOpinion:
 
     @property
     def uncertainty(self):
-        return  round(float(self._uncertainty), self.float_precision)
+        return float(self._uncertainty)
 
     @uncertainty.setter
     def uncertainty(self, value):
@@ -96,7 +84,7 @@ class BinomialOpinion:
 
     @property
     def base_rate(self):
-        return  round(float(self._base_rate), self.float_precision)
+        return float(self._base_rate)
 
     @base_rate.setter
     def base_rate(self, value):
@@ -191,7 +179,7 @@ class BinomialOpinion:
         uncertainty = Decimal(W) / denominator
 
         # Create a new instance of BinomialOpinion using the calculated values
-        return cls(float(belief), float(disbelief), float(uncertainty), base_rate)
+        return cls(belief, disbelief, uncertainty, base_rate)
 
     
     def __str__(self):
@@ -239,7 +227,7 @@ class BinomialOpinion:
             base_rate = ((self._base_rate * other._uncertainty) + (other._base_rate * self._uncertainty) - ((self._base_rate + other._base_rate) * self._uncertainty * other._uncertainty)) / \
                         (self._uncertainty + other._uncertainty - (2 * self._uncertainty * other._uncertainty))
         
-        return BinomialOpinion(float(belief), float(disbelief), float(uncertainty), float(base_rate))
+        return BinomialOpinion(belief, disbelief, uncertainty, base_rate)
     
 
     def trust_discounting(self, other: "BinomialOpinion"):
@@ -256,8 +244,7 @@ class BinomialOpinion:
         uncertainty = Decimal(1) - belief - disbelief
         base_rate = other._base_rate
 
-        # Convert the results to float before creating the new BinomialOpinion
-        return BinomialOpinion(float(belief), float(disbelief), float(uncertainty), float(base_rate))
+        return BinomialOpinion(belief, disbelief, uncertainty, base_rate)
 
     def average_fusion(self, other: "BinomialOpinion"):  
         """
@@ -276,6 +263,6 @@ class BinomialOpinion:
             uncertainty = (2 * self._uncertainty * other._uncertainty) / (self._uncertainty + other._uncertainty)
             base_rate = (self._base_rate + other._base_rate) / 2
 
-        return BinomialOpinion(float(belief), float(disbelief), float(uncertainty), float(base_rate))
+        return BinomialOpinion(belief, disbelief, uncertainty, base_rate)
 
 # TODO: Weighted Belief Fusion (Eq: 12.22)
