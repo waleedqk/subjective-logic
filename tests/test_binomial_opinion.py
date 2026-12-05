@@ -349,3 +349,87 @@ def test_cumulative_fusion_base_rate_is_evidence_weighted():
         BinomialOpinion.from_evidence(1, 1, base_rate=0.7))
     assert fused.base_rate == pytest.approx(0.3)
     assert fused.to_evidence() == pytest.approx((7, 3))
+
+
+# ---------------------------------------------------------------------------
+# Averaging fusion (issue #7, Book Section 12.4, Eq 12.19)
+# ---------------------------------------------------------------------------
+
+def test_average_fusion_is_idempotent():
+    opinion = BinomialOpinion(0.5, 0.3, 0.2, base_rate=0.7)
+    assert components(opinion.average_fusion(opinion)) == pytest.approx(components(opinion))
+
+
+def test_average_fusion_is_commutative():
+    A = BinomialOpinion(0.55, 0.21, 0.24, base_rate=0.28)
+    B = BinomialOpinion(0.16, 0.64, 0.20, base_rate=0.82)
+    assert components(A.average_fusion(B)) == pytest.approx(components(B.average_fusion(A)))
+
+
+def test_average_fusion_with_vacuous_is_not_neutral():
+    # Book Section 12.1.2: ABF has no neutral element; a vacuous opinion adds uncertainty.
+    # With u_A = 1: b = b_B / (1 + u_B), d = d_B / (1 + u_B), u = 2 u_B / (1 + u_B).
+    opinion = BinomialOpinion(0.6, 0.2, 0.2, base_rate=0.4)
+    fused = BinomialOpinion.vacuous(base_rate=0.8).average_fusion(opinion)
+    assert components(fused) == pytest.approx((0.6 / 1.2, 0.2 / 1.2, 0.4 / 1.2, 0.6))
+
+
+def test_average_fusion_of_two_vacuous_opinions_averages_base_rates():
+    fused = BinomialOpinion.vacuous(0.2).average_fusion(BinomialOpinion.vacuous(0.6))
+    assert components(fused) == pytest.approx((0, 0, 1, 0.4))
+
+
+def test_average_fusion_with_one_dogmatic_opinion_keeps_its_belief():
+    dogmatic = BinomialOpinion(0.8, 0.2, 0, base_rate=0.3)
+    uncertain = BinomialOpinion(0.1, 0.5, 0.4, base_rate=0.9)
+    # b and d come from the dogmatic opinion; the base rate is still the plain average.
+    assert components(dogmatic.average_fusion(uncertain)) == pytest.approx((0.8, 0.2, 0, 0.6))
+
+
+def test_average_fusion_of_two_dogmatic_opinions_case_2():
+    # Book Eq 12.19 with gamma_A = gamma_B = 0.5: the plain average.
+    fused = BinomialOpinion(0.99, 0.01, 0, base_rate=0.2).average_fusion(BinomialOpinion(0.01, 0.99, 0, base_rate=0.6))
+    assert components(fused) == pytest.approx((0.5, 0.5, 0, 0.4))
+
+
+# ---------------------------------------------------------------------------
+# Trust discounting (issue #8, Book Section 14.3, Definition 14.6)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("trust", "advice", "expected"),
+    [
+        # Book Figure 14.6: vacuous trust in a stranger with trust base rate 0.9, so P = 0.9.
+        ((0.00, 0.00, 1.00, 0.90), (0.95, 0.00, 0.05, 0.20), (0.855, 0.000, 0.145, 0.20)),
+        # Book Table 14.3: P = 0.4 + 0.6 * 0.5 = 0.7.
+        ((0.40, 0.10, 0.50, 0.60), (0.90, 0.00, 0.10, 0.40), (0.630, 0.000, 0.370, 0.40)),
+    ],
+)
+def test_trust_discounting_book_examples(trust, advice, expected):
+    derived = BinomialOpinion(*trust).trust_discounting(BinomialOpinion(*advice))
+    assert components(derived) == pytest.approx(expected)
+
+
+def test_trust_discounting_with_full_trust_returns_advice():
+    advice = BinomialOpinion(0.45, 0.35, 0.20, base_rate=0.25)
+    derived = BinomialOpinion(1, 0, 0, base_rate=0.1).trust_discounting(advice)
+    assert components(derived) == pytest.approx(components(advice))
+
+
+def test_trust_discounting_with_full_distrust_is_vacuous():
+    advice = BinomialOpinion(0.45, 0.35, 0.20, base_rate=0.25)
+    derived = BinomialOpinion(0, 1, 0, base_rate=0.9).trust_discounting(advice)
+    assert derived.is_vacuous()
+    assert derived.base_rate == pytest.approx(0.25)
+
+
+def test_trust_discounting_of_dogmatic_advice():
+    # u = 1 - P * (b + d) = 1 - P when the advice is dogmatic.
+    derived = BinomialOpinion(0.2, 0.4, 0.4, base_rate=0.75).trust_discounting(BinomialOpinion(0.7, 0.3, 0))
+    assert components(derived) == pytest.approx((0.35, 0.15, 0.5, 0.5))
+
+
+def test_trust_discounting_of_vacuous_advice_is_vacuous():
+    derived = BinomialOpinion(0.9, 0.0, 0.1).trust_discounting(BinomialOpinion.vacuous(0.3))
+    assert derived.is_vacuous()
+    assert derived.base_rate == pytest.approx(0.3)

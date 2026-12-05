@@ -292,37 +292,71 @@ class BinomialOpinion:
 
     def trust_discounting(self, other: "BinomialOpinion"):
         """
-        Performs trust discounting with another opinion object.
+        Probability-sensitive trust discounting (Book Section 14.3, Definition 14.6, Eq 14.6).
 
-        The discounting operator combines A's trust in B, and B's opinion about X. Then to derive A's opinion about X, the discounting operator is used:
+        self is A's trust opinion about source B, and other is B's opinion about X. The result is
+        A's derived opinion about X: B's belief and disbelief are scaled by how much A trusts B,
+        measured by the projected probability P of the trust opinion. The rest becomes uncertainty.
+
+            P = b_trust + a_trust * u_trust
+            b = P * b_B
+            d = P * d_B
+            u = 1 - P * (b_B + d_B)
+            a = a_B
+
+        Full trust (P = 1) returns B's opinion. Full distrust (P = 0) returns a vacuous opinion.
+        Vacuous trust gives P = a_trust, so the trust base rate still matters (Book Section 14.3.3).
+
+        Args:
+            other: B's opinion about X.
+
+        Returns:
+            BinomialOpinion: A's derived opinion about X.
         """
+        # Use the internal Decimal values; going through float would lose precision.
+        P = self._belief + self._base_rate * self._uncertainty
+        b = P * other._belief
+        d = P * other._disbelief
+        u = 1 - P * (other._belief + other._disbelief)
+        # The base rate is B's, about X. A's trust base rate only enters through P.
+        a = other._base_rate
 
-        # Eq: 14.6
-        # Calculate the discounted belief, disbelief, and uncertainty using Decimal
-        belief = Decimal(self.probability()) * other._belief
-        disbelief = Decimal(self.probability()) * other._disbelief
-        uncertainty = Decimal(1) - belief - disbelief
-        base_rate = other._base_rate
+        return BinomialOpinion(b, d, u, a)
 
-        return BinomialOpinion(belief, disbelief, uncertainty, base_rate)
-
-    def average_fusion(self, other: "BinomialOpinion"):  
+    def average_fusion(self, other: "BinomialOpinion"):
         """
-        Performs average fusion with another opinion object.
+        Averaging belief fusion, ABF (Book Section 12.4).
 
-        Based on two opinions W_A_X (Opinion of A about X) and W_B_X (Opinion of B about X). The average fusion, i.e., the averaged opinion, of these two opinions is calculated as follows:
+        Use it when the two opinions may rest on the same (dependent) evidence, for example
+        two sources that observed the same thing. ABF is idempotent (fusing an opinion with
+        itself returns it) but has no neutral element: even a vacuous opinion carries equal
+        weight and pulls the result towards more uncertainty (Book Section 12.1.2).
+
+        Args:
+            other: The opinion to fuse with (self is A, other is B).
+
+        Returns:
+            BinomialOpinion: The fused opinion.
         """
-       
-        if self._uncertainty == 0 and other._uncertainty == 0:
-            raise ValueError("Cumulative fusion is undefined when both uncertainties are zero.")
-            # TODO: Add Eq: 12.19 from book for this case
-       
-        if self._uncertainty != 0 or other._uncertainty != 0:
-            belief = ((self._belief * other._uncertainty) + (other._belief * self._uncertainty)) / (self._uncertainty + other._uncertainty)
-            disbelief = ((self._disbelief * other._uncertainty) + (other._disbelief * self._uncertainty)) / (self._uncertainty + other._uncertainty)
-            uncertainty = (2 * self._uncertainty * other._uncertainty) / (self._uncertainty + other._uncertainty)
-            base_rate = (self._base_rate + other._base_rate) / 2
+        bA, dA, uA, aA = self._belief, self._disbelief, self._uncertainty, self._base_rate
+        bB, dB, uB, aB = other._belief, other._disbelief, other._uncertainty, other._base_rate
 
-        return BinomialOpinion(belief, disbelief, uncertainty, base_rate)
+        # Case II: both opinions are dogmatic (u = 0), so the Case I formulas divide by zero.
+        # Book Eq 12.19: a gamma-weighted average, where for dogmatic arguments
+        # gamma_A = gamma_B = 0.5. ABF is not associative, so no gamma argument is needed.
+        if self.is_dogmatic() and other.is_dogmatic():
+            b = (bA + bB) / 2
+            d = (dA + dB) / 2
+            a = (aA + aB) / 2
+            return BinomialOpinion(b, d, 0, a)
+
+        # Case I: at least one opinion has uncertainty.
+        b = (bA * uB + bB * uA) / (uA + uB)
+        d = (dA * uB + dB * uA) / (uA + uB)
+        u = (2 * uA * uB) / (uA + uB)
+        # Base rate: the plain average, not weighted by uncertainty (Book Section 12.4).
+        a = (aA + aB) / 2
+
+        return BinomialOpinion(b, d, u, a)
 
 # TODO: Weighted Belief Fusion (Eq: 12.22)

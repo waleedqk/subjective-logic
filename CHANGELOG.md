@@ -11,12 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `BinomialOpinion.vacuous(a)`, `is_vacuous()`, `is_dogmatic()` and `is_absolute()` (Book Section 3.2). (#4)
 - `to_evidence(W)`: the inverse mapping from opinion to evidence (Book Eq 3.11). A dogmatic opinion maps to infinite evidence. (#5)
 - `cumulative_fusion` of two dogmatic opinions (Case II, Book Definition 12.5): a `gamma`-weighted average, with an optional `gamma` argument (default 0.5). Previously this raised `ValueError`. (#6)
+- `average_fusion` of two dogmatic opinions (Case II, Book Eq 12.19): the plain average. Previously this raised `ValueError`. (#7)
 
 ### Changed
 - **Breaking:** opinions are read-only. The `belief`, `disbelief`, `uncertainty` and `base_rate`
   setters and `set_param` are removed, so `b + d + u = 1` cannot be broken by hand. (#4)
 - Floating-point noise within 1e-12 of 0 or 1 is snapped to the bound instead of being rejected. (#4)
 - `from_evidence` accepts real-valued evidence `r, s >= 0` and any `W > 0` (Book Section 3.4). It rejects `bool`, `nan`, infinite values, and `W <= 0`, which used to divide by zero. (#5)
+
+### Fixed
+- `average_fusion` no longer reports itself as "Cumulative fusion" in its error, and a check that was always true is removed. (#7)
+- `trust_discounting` computes the trust probability from the internal Decimal values instead of a float. (#8)
 
 ## [1.0.3] - Unreleased
 
