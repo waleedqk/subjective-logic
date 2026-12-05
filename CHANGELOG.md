@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `from_evidence` accepts real-valued evidence `r, s >= 0` and any `W > 0` (Book Section 3.4). It rejects `bool`, `nan`, infinite values, and `W <= 0`, which used to divide by zero. (#5)
 
 ### Fixed
-- `average_fusion` no longer reports itself as "Cumulative fusion" in its error, and a check that was always true is removed. (#7)
+- `average_fusion` no longer raises an error that calls it "Cumulative fusion", and a branch that was always true is removed. (#7)
 - `trust_discounting` computes the trust probability from the internal Decimal values instead of a float. (#8)
 
 ## [1.0.3] - Unreleased
