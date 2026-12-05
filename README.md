@@ -10,18 +10,19 @@ python -m pip install subjective-logic --force-reinstall
 
 ### Developer Install
 
-```bash
-pip install -e .
-```
-
-## Tests
-
-To test the code base, simply run tox from the root directory of your project:
+Development uses [uv](https://docs.astral.sh/uv/) through the `Makefile`. The virtual environment
+is created at `~/uv_venvs/sl_venv` (override with `make VENV=/path/to/venv ...`).
 
 ```bash
-pip install -e .[dev]
-tox
+make install   # create or sync the venv from uv.lock
+make test      # run the tests with coverage
+make format    # format with black
+make build     # build the sdist and wheel into dist/
+make update    # upgrade dependencies to their latest allowed versions
+make help      # list all targets
 ```
+
+To run something else in the venv: `UV_PROJECT_ENVIRONMENT=~/uv_venvs/sl_venv uv run <command>`.
 
 ## References
 

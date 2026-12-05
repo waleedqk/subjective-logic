@@ -32,17 +32,17 @@ dependencies = [
 
 
 [project.optional-dependencies]
-dev = [
-    "tox",
-    "black"
-]
 doc = [
     "sphinx",
     "sphinx-rtd-theme"
 ]
-test = [
+
+# Development tools, installed by `uv sync` (see Makefile). Not shipped to users.
+[dependency-groups]
+dev = [
     "pytest>=6.0",
-    "pytest-cov"
+    "pytest-cov",
+    "black"
 ]
 
 [project.urls]
