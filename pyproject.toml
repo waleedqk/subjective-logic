@@ -40,7 +40,11 @@ doc = [
 dev = [
     "pytest>=6.0",
     "pytest-cov",
-    "black"
+    "black",
+    # Run and edit the example notebooks in notebooks/
+    "jupyterlab",
+    "nbconvert",
+    "ipykernel"
 ]
 
 [project.urls]

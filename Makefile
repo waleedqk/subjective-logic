@@ -3,16 +3,22 @@
 VENV ?= $(HOME)/uv_venvs/sl_venv
 export UV_PROJECT_ENVIRONMENT := $(VENV)
 
-.PHONY: help install test format build update clean
+.PHONY: help install test notebooks lab format build update clean
 
 help:  ## Show the available targets
-	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
+	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
 install:  ## Create or sync the venv with the locked dependencies
 	uv sync
 
 test: install  ## Run the tests with coverage
 	uv run pytest --cov=subjective_logic --cov-report=term-missing
+
+notebooks: install  ## Run every example notebook and save its outputs (fails if a cell errors)
+	uv run jupyter nbconvert --to notebook --execute --inplace notebooks/*.ipynb
+
+lab: install  ## Open the example notebooks in JupyterLab
+	uv run jupyter lab notebooks
 
 format: install  ## Format the code with black
 	uv run black src tests

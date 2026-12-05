@@ -25,7 +25,12 @@ equation or section you think applies. Do not pick an interpretation and carry o
 3. **Be commented.** Each formula cites its equation number in the book. Each special case
    explains why it exists (for example: "both opinions are dogmatic, so the general formula divides
    by zero; the book defines this case separately in Eq ...").
-4. **Update `CHANGELOG.md`.**
+4. **Have an example notebook** in `notebooks/` when it adds or changes user-facing functionality
+   (for example multinomial opinions or a new operator). Show typical usage and the edge cases, with
+   short markdown cells that explain the formalism and cite the book. Extend an existing notebook when
+   the change fits it, or add a new numbered one (`04_...ipynb`). This is in addition to the tests, not
+   instead of them.
+5. **Update `CHANGELOG.md`.**
 
 ## Notation
 
@@ -45,6 +50,8 @@ Use the Makefile (uv; the venv is at `~/uv_venvs/sl_venv`, never `.venv` in the 
 
 ```bash
 make test              # sync the venv and run the tests with coverage
+make notebooks         # run every notebook and save its outputs (fails on any error)
+make lab               # open the notebooks in JupyterLab
 make format            # black
 make update            # upgrade locked dependencies (commit the new uv.lock)
 ```
