@@ -160,39 +160,73 @@ class BinomialOpinion:
         # Convert to float before returning
         return float(probability)
     
+    @staticmethod
+    def _check_evidence_value(name, value, allow_zero=True):
+        """Evidence values are real numbers (Book Section 3.4); bool is rejected even though it is an int."""
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"'{name}' must be a finite real number, got {value!r}.")
+        if value < 0 or (value == 0 and not allow_zero):
+            raise ValueError(f"'{name}' must be {'non-negative' if allow_zero else 'positive'}, got {value!r}.")
+
     @classmethod
     def from_evidence(cls, r, s, base_rate=0.5, W=2):
         """
-        Get a binomial opinion based on positive and negative evidence.
+        Map evidence to a binomial opinion (Book Definition 3.3, Eq 3.11).
+
+            b = r / (W + r + s)
+            d = s / (W + r + s)
+            u = W / (W + r + s)
+
+        No evidence (r = s = 0) gives the vacuous opinion (0, 0, 1, a). Finite evidence
+        always gives u > 0: only infinite evidence makes an opinion dogmatic.
 
         Args:
-            r (int): Positive evidence. Must be a positive integer.
-            s (int): Negative evidence. Must be a positive integer.
-            a (float): Base rate, default is 0.5.
-            W (float): Non-informative prior weight, default is 2.
-        
-        Returns:
-            BinomialOpinion: An instance of BinomialOpinion initialized from evidence.
+            r (float): Positive evidence, a real number >= 0.
+            s (float): Negative evidence, a real number >= 0.
+            base_rate (float): Base rate a, default 0.5.
+            W (float): Non-informative prior weight, > 0. The default 2 makes the vacuous
+                opinion with a = 1/2 match the uniform Beta(1, 1) (Book Section 3.5.2).
 
         Raises:
-            ValueError: If 'r' or 's' are non-negative integer.
+            ValueError: If r or s is negative, W is not positive, or any of them is not a finite real number.
         """
-        
-        # Validate that r and s are positive integers
-        if not isinstance(r, int) or r < 0:
-            raise ValueError("Positive evidence 'r' must be a non-negative integer.")
-        if not isinstance(s, int) or s < 0:
-            raise ValueError("Negative evidence 's' must be a non-negative integer.")
-            
-        denominator = Decimal(r) + Decimal(s) + Decimal(W)
-        belief = Decimal(r) / denominator
-        disbelief = Decimal(s) / denominator
-        uncertainty = Decimal(W) / denominator
+        cls._check_evidence_value("r", r)
+        cls._check_evidence_value("s", s)
+        cls._check_evidence_value("W", W, allow_zero=False)
 
-        # Create a new instance of BinomialOpinion using the calculated values
-        return cls(belief, disbelief, uncertainty, base_rate)
+        r, s, W = Decimal(r), Decimal(s), Decimal(W)
+        total = W + r + s
+        return cls(r / total, s / total, W / total, base_rate)
 
-    
+    def to_evidence(self, W=2):
+        """
+        Map the opinion back to evidence (r, s): the inverse of from_evidence (Book Definition 3.3, Eq 3.11).
+
+            u != 0:  r = W * b / u,  s = W * d / u
+            u == 0:  r = b * inf,    s = d * inf
+
+        A dogmatic opinion (u = 0) stands for infinite evidence (a Dirac delta PDF). Its
+        component is inf where the belief (or disbelief) is positive, and 0.0 where it is 0,
+        which avoids the floating-point 0 * inf = nan.
+
+        Args:
+            W (float): Non-informative prior weight, > 0, default 2. Use the same W as from_evidence.
+
+        Returns:
+            tuple[float, float]: (r, s).
+        """
+        self._check_evidence_value("W", W, allow_zero=False)
+
+        if self.is_dogmatic():
+            r = math.inf if self._belief > 0 else 0.0
+            s = math.inf if self._disbelief > 0 else 0.0
+            return r, s
+
+        W = Decimal(W)
+        r = W * self._belief / self._uncertainty
+        s = W * self._disbelief / self._uncertainty
+        return float(r), float(s)
+
     def __str__(self):
         """
         Returns a string representation of the binomial opinion.

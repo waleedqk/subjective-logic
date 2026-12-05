@@ -1,3 +1,4 @@
+import math
 import json
 import random
 
@@ -213,3 +214,77 @@ def test_opinion_is_read_only(field):
 def test_invalid_opinions_are_rejected(values):
     with pytest.raises(ValueError):
         BinomialOpinion(*values)
+
+
+# ---------------------------------------------------------------------------
+# Evidence <-> opinion mapping (issue #5, Book Definition 3.3, Eq 3.11)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("r", "s", "expected"),
+    [
+        (0, 0, (0, 0, 1)),          # no evidence: vacuous
+        (5, 0, (5 / 7, 0, 2 / 7)),  # no negative evidence: d = 0
+        (0, 5, (0, 5 / 7, 2 / 7)),  # no positive evidence: b = 0
+        (2, 1, (0.4, 0.2, 0.4)),
+        (2.5, 1.5, (2.5 / 6, 1.5 / 6, 2 / 6)),  # evidence is real-valued
+    ],
+)
+def test_from_evidence(r, s, expected):
+    opinion = BinomialOpinion.from_evidence(r, s, base_rate=0.3)
+    assert (opinion.belief, opinion.disbelief, opinion.uncertainty) == pytest.approx(expected, abs=1e-15)
+    # P = (r + a*W) / (r + s + W)
+    assert opinion.probability() == pytest.approx((r + 0.3 * 2) / (r + s + 2), abs=1e-15)
+
+
+def test_from_evidence_without_evidence_is_vacuous():
+    opinion = BinomialOpinion.from_evidence(0, 0, base_rate=0.3)
+    assert opinion.is_vacuous()
+    assert opinion.probability() == pytest.approx(0.3)
+
+
+def test_from_evidence_with_other_prior_weight():
+    opinion = BinomialOpinion.from_evidence(3, 1, W=4)
+    assert (opinion.belief, opinion.disbelief, opinion.uncertainty) == pytest.approx((3 / 8, 1 / 8, 4 / 8))
+
+
+def test_finite_evidence_is_never_dogmatic():
+    opinion = BinomialOpinion.from_evidence(5_000_000, 0)
+    assert opinion.uncertainty == pytest.approx(2 / 5_000_002, rel=1e-12)
+    assert not opinion.is_dogmatic()
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"r": -1, "s": 0},
+        {"r": 0, "s": -0.5},
+        {"r": True, "s": 0},          # bool is an int subclass, but is not evidence
+        {"r": "1", "s": 0},
+        {"r": math.inf, "s": 0},
+        {"r": math.nan, "s": 0},
+        {"r": 0, "s": 0, "W": 0},     # would divide by zero
+        {"r": 1, "s": 1, "W": -2},
+    ],
+)
+def test_from_evidence_rejects_invalid_input(kwargs):
+    with pytest.raises(ValueError):
+        BinomialOpinion.from_evidence(**kwargs)
+
+
+@pytest.mark.parametrize(("r", "s", "W"), [(0, 0, 2), (7, 3, 2), (2.5, 0, 2), (0, 9, 4)])
+def test_to_evidence_inverts_from_evidence(r, s, W):
+    assert BinomialOpinion.from_evidence(r, s, W=W).to_evidence(W=W) == pytest.approx((r, s))
+
+
+@pytest.mark.parametrize(
+    ("opinion", "expected"),
+    [
+        (BinomialOpinion(0.6, 0.4, 0), (math.inf, math.inf)),
+        (BinomialOpinion(1, 0, 0), (math.inf, 0.0)),   # 0 * inf must be 0, not nan
+        (BinomialOpinion(0, 1, 0), (0.0, math.inf)),
+    ],
+)
+def test_to_evidence_of_dogmatic_opinion_is_infinite(opinion, expected):
+    # Book Eq 3.11, u = 0 branch: r = b * inf, s = d * inf.
+    assert opinion.to_evidence() == expected

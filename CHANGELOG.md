@@ -9,11 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `BinomialOpinion.vacuous(a)`, `is_vacuous()`, `is_dogmatic()` and `is_absolute()` (Book Section 3.2). (#4)
+- `to_evidence(W)`: the inverse mapping from opinion to evidence (Book Eq 3.11). A dogmatic opinion maps to infinite evidence. (#5)
 
 ### Changed
 - **Breaking:** opinions are read-only. The `belief`, `disbelief`, `uncertainty` and `base_rate`
   setters and `set_param` are removed, so `b + d + u = 1` cannot be broken by hand. (#4)
 - Floating-point noise within 1e-12 of 0 or 1 is snapped to the bound instead of being rejected. (#4)
+- `from_evidence` accepts real-valued evidence `r, s >= 0` and any `W > 0` (Book Section 3.4). It rejects `bool`, `nan`, infinite values, and `W <= 0`, which used to divide by zero. (#5)
 
 ## [1.0.3] - Unreleased
 
