@@ -5,6 +5,16 @@ All notable changes to the "subjective-logic" project will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `BinomialOpinion.vacuous(a)`, `is_vacuous()`, `is_dogmatic()` and `is_absolute()` (Book Section 3.2). (#4)
+
+### Changed
+- **Breaking:** opinions are read-only. The `belief`, `disbelief`, `uncertainty` and `base_rate`
+  setters and `set_param` are removed, so `b + d + u = 1` cannot be broken by hand. (#4)
+- Floating-point noise within 1e-12 of 0 or 1 is snapped to the bound instead of being rejected. (#4)
+
 ## [1.0.3] - Unreleased
 
 ### Fixed

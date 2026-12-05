@@ -150,3 +150,66 @@ def test_two_truly_dogmatic_opinions_are_still_unsupported(method):
     opposite = BinomialOpinion(0, 1, 0)
     with pytest.raises(ValueError, match="both uncertainties are zero"):
         getattr(dogmatic, method)(opposite)
+
+
+# ---------------------------------------------------------------------------
+# Opinion invariants and special opinions (issue #4, Book Section 3.2, Table 3.2)
+# ---------------------------------------------------------------------------
+
+def test_vacuous_opinion_projects_to_base_rate():
+    # Vacuous: u = 1, b = d = 0, so P = b + a*u = a (Book Eq 3.2).
+    opinion = BinomialOpinion.vacuous(base_rate=0.3)
+    assert (opinion.belief, opinion.disbelief, opinion.uncertainty, opinion.base_rate) == (0, 0, 1, 0.3)
+    assert opinion.probability() == pytest.approx(0.3)
+    assert opinion.is_vacuous() and not opinion.is_dogmatic() and not opinion.is_absolute()
+
+
+def test_dogmatic_opinion_projects_to_belief():
+    # Dogmatic: u = 0, so P = b whatever the base rate.
+    opinion = BinomialOpinion(0.7, 0.3, 0, base_rate=0.9)
+    assert opinion.probability() == pytest.approx(0.7)
+    assert opinion.is_dogmatic() and not opinion.is_vacuous() and not opinion.is_absolute()
+
+
+@pytest.mark.parametrize(("belief", "disbelief", "expected_p"), [(1, 0, 1.0), (0, 1, 0.0)])
+def test_absolute_opinions_are_true_or_false(belief, disbelief, expected_p):
+    # Absolute: b = 1 (TRUE) or d = 1 (FALSE). A special case of dogmatic.
+    opinion = BinomialOpinion(belief, disbelief, 0, base_rate=0.5)
+    assert opinion.probability() == expected_p
+    assert opinion.is_absolute() and opinion.is_dogmatic()
+
+
+def test_small_real_uncertainty_is_not_dogmatic():
+    # Book Section 2.1: finite evidence always leaves u > 0. A tiny u must stay uncertain.
+    opinion = BinomialOpinion.from_evidence(10**9, 0)
+    assert opinion.uncertainty > 0
+    assert not opinion.is_dogmatic()
+
+
+def test_floating_point_noise_is_snapped_to_the_bounds():
+    # 1 - 0.7 - 0.3 is not exactly 0 in floating point; it must still be accepted as u = 0.
+    opinion = BinomialOpinion(0.7, 0.3, 1 - 0.7 - 0.3)
+    assert opinion.is_dogmatic()
+    assert BinomialOpinion(0, 0, 1 + 1e-15).uncertainty == 1
+
+
+@pytest.mark.parametrize("field", ["belief", "disbelief", "uncertainty", "base_rate"])
+def test_opinion_is_read_only(field):
+    # Opinions change only through operators, so b + d + u = 1 can never be broken by hand.
+    opinion = BinomialOpinion(0.5, 0.3, 0.2)
+    with pytest.raises(AttributeError):
+        setattr(opinion, field, 0.9)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        (0.5, 0.5, 0.5, 0.5),   # sum 1.5
+        (0.2, 0.2, 0.2, 0.5),   # sum 0.6
+        (-0.1, 0.6, 0.5, 0.5),  # negative belief
+        (0.5, 0.3, 0.2, 1.5),   # base rate above 1
+    ],
+)
+def test_invalid_opinions_are_rejected(values):
+    with pytest.raises(ValueError):
+        BinomialOpinion(*values)

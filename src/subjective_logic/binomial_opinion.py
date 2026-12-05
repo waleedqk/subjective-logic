@@ -1,94 +1,105 @@
 import math
 from decimal import Decimal
-from typing import Annotated, Union
+from typing import Union
+
+# Floating-point noise tolerance (not a modelling choice).
+# Operators can land a hair outside [0, 1] (e.g. u = -1e-30) or a hair away from an
+# exact 0 or 1. Values within this distance are treated as that bound.
+# It is far below any uncertainty finite evidence can realistically give
+# (u = W / (W + r + s) = 1e-12 needs r + s ~ 2e12), so a small but real uncertainty
+# is never mistaken for a dogmatic opinion (Book Section 2.1: finite evidence => u > 0).
+ZERO_TOLERANCE = Decimal("1e-12")
+
+# How far b + d + u may be from 1 for values typed in by a user (e.g. 0.33, 0.33, 0.34).
+SUM_TOLERANCE = Decimal("1e-5")
+
 
 class BinomialOpinion:
     """
-    Represents a binomial opinion in subjective logic.
-    """
+    A binomial opinion w = (b, d, u, a) in subjective logic (Book Section 3.2):
+    belief b, disbelief d and uncertainty u with b + d + u = 1, and base rate a.
 
-    belief: Annotated[int | float, "The belief value."]
-    disbelief: Annotated[int | float, "The disbelief value."]
-    uncertainty: Annotated[int | float, "The uncertainty value."]
-    base_rate: Annotated[int | float, " The base rate (a priori probability)."]    
+    Opinions are read-only: a new opinion only comes from the constructor or from an
+    operator (fusion, discounting), so it can never be made invalid by hand.
+    """
 
     def __init__(self, belief, disbelief, uncertainty, base_rate=0.5):
         """
-        Initializes a BinomialOpinion instance.
-
         Args:
-            belief (float): The belief component of the opinion.
-            disbelief (float): The disbelief component of the opinion.
-            uncertainty (float): The uncertainty component of the opinion.
-            base_rate (float): The base rate (default 0.5).
+            belief (float): b, in [0, 1].
+            disbelief (float): d, in [0, 1].
+            uncertainty (float): u, in [0, 1].
+            base_rate (float): a, the prior probability, in [0, 1] (default 0.5).
+
+        Raises:
+            ValueError: If a value is outside [0, 1] or b + d + u != 1.
         """
-
-        self._belief = None
-        self._disbelief = None
-        self._uncertainty = None
-        self._base_rate = None
-
-        self.set_param('belief', belief)
-        self.set_param('disbelief', disbelief)
-        self.set_param('uncertainty', uncertainty)
-        self.set_param('base_rate', base_rate)
+        self._belief = self._to_unit_decimal("belief", belief)
+        self._disbelief = self._to_unit_decimal("disbelief", disbelief)
+        self._uncertainty = self._to_unit_decimal("uncertainty", uncertainty)
+        self._base_rate = self._to_unit_decimal("base_rate", base_rate)
         self.validate_opinion()
 
-    def set_param(self, attribute, value):
-        """
-        Set the value of a parameter of the opinion object.
-        """
-        # Keep small nonzero uncertainties for later fusion operations.
-        setattr(self, f'_{attribute}', self._validate_value(Decimal(value)))
-
-    def _validate_value(self, value):
-        # Validate that the input is a Decimal between 0 and 1
-        if not isinstance(value, Decimal):
-            raise ValueError("Value must be a Decimal.")
-        if not Decimal(0) <= value <= Decimal(1):
-            raise ValueError("Value must be between 0 and 1.")
+    @staticmethod
+    def _to_unit_decimal(name, value):
+        """Convert value to Decimal (full precision, no rounding) and check it is in [0, 1]."""
+        value = Decimal(value)
+        # Snap floating-point noise just outside [0, 1] back onto the bound.
+        if -ZERO_TOLERANCE <= value < 0:
+            value = Decimal(0)
+        if 1 < value <= 1 + ZERO_TOLERANCE:
+            value = Decimal(1)
+        if not 0 <= value <= 1:
+            raise ValueError(f"{name} must be between 0 and 1, got {value}.")
         return value
 
     def validate_opinion(self):
         """
-        Validates the opinion to ensure the sum of belief, disbelief, and uncertainty equals 1.
-        Raises an exception if the validation fails.
+        Check the additivity requirement b + d + u = 1 (Book Eq 3.1).
+
+        Raises:
+            ValueError: If the sum is further than SUM_TOLERANCE from 1.
         """
         total = self._belief + self._disbelief + self._uncertainty
-        if not (Decimal("0.99999") <= total <= Decimal("1.00001")):  # Allows a small margin for floating-point errors
+        if abs(total - 1) > SUM_TOLERANCE:
             raise ValueError(f"The sum of belief({self.belief}), disbelief({self.disbelief}), and uncertainty({self.uncertainty}) must equal 1 != {total}.")
+
+    # Read-only components. There are deliberately no setters (see class docstring).
 
     @property
     def belief(self):
         return float(self._belief)
 
-    @belief.setter
-    def belief(self, value):
-        self.set_param('belief', value)
-
     @property
     def disbelief(self):
         return float(self._disbelief)
-
-    @disbelief.setter
-    def disbelief(self, value):
-        self.set_param('disbelief', value)
 
     @property
     def uncertainty(self):
         return float(self._uncertainty)
 
-    @uncertainty.setter
-    def uncertainty(self, value):
-        self.set_param('uncertainty', value)
-
     @property
     def base_rate(self):
         return float(self._base_rate)
 
-    @base_rate.setter
-    def base_rate(self, value):
-        self.set_param('base_rate', value)
+    # Special opinions (Book Section 3.2, Table 3.2).
+
+    @classmethod
+    def vacuous(cls, base_rate=0.5):
+        """The vacuous opinion (0, 0, 1, a): no evidence at all. Its projected probability is a."""
+        return cls(0, 0, 1, base_rate)
+
+    def is_vacuous(self):
+        """True if u = 1 (total uncertainty, b = d = 0)."""
+        return self._uncertainty >= 1 - ZERO_TOLERANCE
+
+    def is_dogmatic(self):
+        """True if u = 0 (no uncertainty: b + d = 1). Only infinite evidence gives this."""
+        return self._uncertainty <= ZERO_TOLERANCE
+
+    def is_absolute(self):
+        """True if b = 1 (TRUE) or d = 1 (FALSE). Absolute opinions are also dogmatic."""
+        return self._belief >= 1 - ZERO_TOLERANCE or self._disbelief >= 1 - ZERO_TOLERANCE
 
     def to_json(self):
         """
