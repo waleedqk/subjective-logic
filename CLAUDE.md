@@ -41,11 +41,15 @@ equation or section you think applies. Do not pick an interpretation and carry o
 
 ## Commands
 
+Use the Makefile (uv; the venv is at `~/uv_venvs/sl_venv`, never `.venv` in the repo):
+
 ```bash
-pip install -e ".[test]"
-pytest                 # run the tests
-tox                    # full test run with coverage
+make test              # sync the venv and run the tests with coverage
+make format            # black
+make update            # upgrade locked dependencies (commit the new uv.lock)
 ```
+
+Add dependencies with `UV_PROJECT_ENVIRONMENT=~/uv_venvs/sl_venv uv add <pkg>` (`--dev` for dev tools).
 
 ## Workflow
 

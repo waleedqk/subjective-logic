@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `average_fusion` of two dogmatic opinions (Case II, Book Eq 12.19): the plain average. Previously this raised `ValueError`. (#7)
 
 ### Changed
+- Development uses uv and a `Makefile` (`make install/test/format/build/update`). The venv lives at
+  `~/uv_venvs/sl_venv`. Dev tools moved to a `dev` dependency group, `uv.lock` pins them,
+  and `tox` is removed. The `dev` and `test` extras are removed.
 - **Breaking:** opinions are read-only. The `belief`, `disbelief`, `uncertainty` and `base_rate`
   setters and `set_param` are removed, so `b + d + u = 1` cannot be broken by hand. (#4)
 - Floating-point noise within 1e-12 of 0 or 1 is snapped to the bound instead of being rejected. (#4)
