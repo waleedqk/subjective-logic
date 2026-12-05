@@ -1,0 +1,53 @@
+# CLAUDE.md
+
+Python implementation of Subjective Logic (Jøsang). Current scope: **binomial opinions** only
+(`src/subjective_logic/binomial_opinion.py`).
+
+## Source of truth
+
+The math must match the formalism exactly. The references are:
+
+- Audun Jøsang, *Subjective Logic: A Formalism for Reasoning Under Uncertainty*, Springer, 2016 (“the book”).
+- Audun Jøsang, “Categories of Belief Fusion”, *Journal of Advances in Information Fusion* 13.2 (2018).
+
+**No guesswork.** If a formula, an edge case (u = 0, u = 1, zero evidence, ...) or a convention is
+not clear from the code, the issue or these references, stop and ask the maintainer. Phrase the
+question so it can be answered from the book or paper: name the operator, the case, and the
+equation or section you think applies. Do not pick an interpretation and carry on.
+
+## Every change must
+
+1. **Have tests** in `tests/`. Cover the normal case and every edge case the change touches:
+   vacuous (u = 1), dogmatic (u = 0), absolute (b = 1 or d = 1), zero evidence. Prefer expected values
+   from worked examples in the book, and cite them (`# Book Eq 12.14`, `# Book Example ...`).
+2. **Be simple.** Plain formulas, one step per line, names that match the book (`b`, `d`, `u`, `a`,
+   `r`, `s`, `W`). No abstractions the change does not need.
+3. **Be commented.** Each formula cites its equation number in the book. Each special case
+   explains why it exists (for example: "both opinions are dogmatic, so the general formula divides
+   by zero; the book defines this case separately in Eq ...").
+4. **Update `CHANGELOG.md`.**
+
+## Notation
+
+| Symbol | Meaning |
+|---|---|
+| `b`, `d`, `u` | belief, disbelief, uncertainty, with `b + d + u = 1` |
+| `a` | base rate (prior probability) |
+| `P = b + a·u` | projected probability |
+| `r`, `s` | positive and negative evidence |
+| `W` | non-informative prior weight (2 for binomial opinions) |
+| vacuous | `u = 1` (no evidence) |
+| dogmatic | `u = 0` (infinite evidence) |
+
+## Commands
+
+```bash
+pip install -e ".[test]"
+pytest                 # run the tests
+tox                    # full test run with coverage
+```
+
+## Workflow
+
+Work is tracked as GitHub issues under the epic "Binomial opinion: conform to the formalism".
+One branch and one PR per issue. Do not start an issue that still has unanswered open questions.
