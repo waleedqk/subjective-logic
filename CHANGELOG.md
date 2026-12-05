@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `BinomialOpinion.vacuous(a)`, `is_vacuous()`, `is_dogmatic()` and `is_absolute()` (Book Section 3.2). (#4)
 - `to_evidence(W)`: the inverse mapping from opinion to evidence (Book Eq 3.11). A dogmatic opinion maps to infinite evidence. (#5)
+- `cumulative_fusion` of two dogmatic opinions (Case II, Book Definition 12.5): a `gamma`-weighted average, with an optional `gamma` argument (default 0.5). Previously this raised `ValueError`. (#6)
 
 ### Changed
 - **Breaking:** opinions are read-only. The `belief`, `disbelief`, `uncertainty` and `base_rate`

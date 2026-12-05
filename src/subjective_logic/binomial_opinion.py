@@ -240,40 +240,55 @@ class BinomialOpinion:
     def __repr__(self):
         return f"BinomialOpinion(belief={float(self.belief)}, disbelief={float(self.disbelief)}, uncertainty={float(self.uncertainty)}, base_rate={float(self.base_rate)})"    
 
-    def cumulative_fusion(self, other: "BinomialOpinion"):
+    def cumulative_fusion(self, other: "BinomialOpinion", gamma=0.5):
         """
-        Performs cumulative fusion with another BinomialOpinion object.
-        
-        :param other: Another BinomialOpinion object to fuse with
-        :return: A new BinomialOpinion object representing the fused opinion
+        Aleatory cumulative belief fusion, A-CBF (Book Section 12.3.1, Definition 12.5).
 
-        Assume a long-term opinion about agent X, is calculated based on previous observations within a time window. 
-        And newly observed evidences forms a short-term opinion just on that window.
-        The updated BinomialOpinion is now over the entire time period vis the cumulative fusion opinion.
+        Use it when the two opinions rest on different (independent) evidence, for example a
+        long-term opinion and a new observation window. It is the same as adding up the
+        evidence: from_evidence(r1, s1) fused with from_evidence(r2, s2) has the (b, d, u)
+        of from_evidence(r1 + r2, s1 + s2). A vacuous opinion is the neutral element.
+
+        Args:
+            other: The opinion to fuse with (self is A, other is B).
+            gamma: Only used when both opinions are dogmatic (Case II): the relative weight
+                gamma_A of self, so gamma_B = 1 - gamma. The default 0.5 weighs both equally.
+                When fusing more than two dogmatic opinions one after another, pass the
+                accumulated relative weight to keep the fusion associative.
+
+        Returns:
+            BinomialOpinion: The fused opinion.
         """
-        # Eq: 12.14
+        bA, dA, uA, aA = self._belief, self._disbelief, self._uncertainty, self._base_rate
+        bB, dB, uB, aB = other._belief, other._disbelief, other._uncertainty, other._base_rate
 
-        # Check for the edge case where both uncertainties are zero, which would cause division by zero
-        if self._uncertainty == 0 and other._uncertainty == 0:
-            raise ValueError("Cumulative fusion is undefined when both uncertainties are zero.")
-            # TODO: Add Eq: 12.15 from book for this case
+        # Case II: both opinions are dogmatic (u = 0), so the Case I formulas divide by zero.
+        # The book defines this case as the limit u_A, u_B -> 0: a gamma-weighted average.
+        if self.is_dogmatic() and other.is_dogmatic():
+            if not 0 <= gamma <= 1:
+                raise ValueError(f"gamma must be between 0 and 1, got {gamma}.")
+            gamma_A = Decimal(gamma)
+            gamma_B = 1 - gamma_A
+            b = gamma_A * bA + gamma_B * bB
+            d = gamma_A * dA + gamma_B * dB
+            a = gamma_A * aA + gamma_B * aB
+            return BinomialOpinion(b, d, 0, a)
 
-        # Calculate the fused belief, disbelief, uncertainty, and base rate
-        denominator = self._uncertainty + other._uncertainty - (self._uncertainty * other._uncertainty)
-        belief = ((self._belief * other._uncertainty) + (other._belief * self._uncertainty)) / denominator
-        disbelief = ((self._disbelief * other._uncertainty) + (other._disbelief * self._uncertainty)) / denominator
-        uncertainty = (self._uncertainty * other._uncertainty) / denominator
+        # Case I: at least one opinion has uncertainty.
+        denominator = uA + uB - uA * uB
+        b = (bA * uB + bB * uA) / denominator
+        d = (dA * uB + dB * uA) / denominator
+        u = (uA * uB) / denominator
 
-
-        # Check for the special case where both As are 1
-        if self._uncertainty == 1 and other._uncertainty == 1:
-            base_rate = (self._base_rate + other._base_rate) / 2
+        # Base rate: the evidence-weighted average of the two base rates (Book Section 12.3.1).
+        # With both opinions vacuous there is no evidence to weigh by (the formula is 0/0),
+        # so the book uses the plain average.
+        if self.is_vacuous() and other.is_vacuous():
+            a = (aA + aB) / 2
         else:
-            base_rate = ((self._base_rate * other._uncertainty) + (other._base_rate * self._uncertainty) - ((self._base_rate + other._base_rate) * self._uncertainty * other._uncertainty)) / \
-                        (self._uncertainty + other._uncertainty - (2 * self._uncertainty * other._uncertainty))
-        
-        return BinomialOpinion(belief, disbelief, uncertainty, base_rate)
-    
+            a = (aA * uB + aB * uA - (aA + aB) * uA * uB) / (uA + uB - 2 * uA * uB)
+
+        return BinomialOpinion(b, d, u, a)
 
     def trust_discounting(self, other: "BinomialOpinion"):
         """

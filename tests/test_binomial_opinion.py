@@ -145,14 +145,6 @@ def test_random_evidence_matches_direct_projection_at_every_step():
             assert opinion.probability() == pytest.approx((r + 1) / (r + s + 2), abs=1e-9, rel=0)
 
 
-@pytest.mark.parametrize("method", ["cumulative_fusion", "average_fusion"])
-def test_two_truly_dogmatic_opinions_are_still_unsupported(method):
-    dogmatic = BinomialOpinion(1, 0, 0)
-    opposite = BinomialOpinion(0, 1, 0)
-    with pytest.raises(ValueError, match="both uncertainties are zero"):
-        getattr(dogmatic, method)(opposite)
-
-
 # ---------------------------------------------------------------------------
 # Opinion invariants and special opinions (issue #4, Book Section 3.2, Table 3.2)
 # ---------------------------------------------------------------------------
@@ -288,3 +280,72 @@ def test_to_evidence_inverts_from_evidence(r, s, W):
 def test_to_evidence_of_dogmatic_opinion_is_infinite(opinion, expected):
     # Book Eq 3.11, u = 0 branch: r = b * inf, s = d * inf.
     assert opinion.to_evidence() == expected
+
+
+# ---------------------------------------------------------------------------
+# Cumulative fusion (issue #6, Book Section 12.3.1, Definition 12.5)
+# ---------------------------------------------------------------------------
+
+def components(opinion):
+    return (opinion.belief, opinion.disbelief, opinion.uncertainty, opinion.base_rate)
+
+
+def test_cumulative_fusion_book_example():
+    # Book Table 14.3 (Section 14.4): fusing two discounted opinions about mechanic Eric.
+    # The book prints inputs and results rounded to 3 decimals, so compare to within 1e-3.
+    fused = BinomialOpinion(0.630, 0.000, 0.370, 0.4).cumulative_fusion(BinomialOpinion(0.600, 0.075, 0.325, 0.4))
+    assert components(fused) == pytest.approx((0.743, 0.048, 0.209, 0.400), abs=1e-3)
+    assert fused.probability() == pytest.approx(0.826, abs=1e-3)
+
+
+def test_cumulative_fusion_with_vacuous_is_neutral():
+    opinion = BinomialOpinion(0.5, 0.3, 0.2, base_rate=0.7)
+    vacuous = BinomialOpinion.vacuous(base_rate=0.1)
+    assert components(opinion.cumulative_fusion(vacuous)) == pytest.approx(components(opinion))
+    assert components(vacuous.cumulative_fusion(opinion)) == pytest.approx(components(opinion))
+
+
+def test_cumulative_fusion_of_two_vacuous_opinions_averages_base_rates():
+    fused = BinomialOpinion.vacuous(0.2).cumulative_fusion(BinomialOpinion.vacuous(0.6))
+    assert components(fused) == pytest.approx((0, 0, 1, 0.4))
+
+
+def test_cumulative_fusion_with_one_dogmatic_opinion_keeps_it():
+    # Infinite evidence outweighs any finite evidence.
+    dogmatic = BinomialOpinion(0.8, 0.2, 0, base_rate=0.3)
+    uncertain = BinomialOpinion(0.1, 0.5, 0.4, base_rate=0.9)
+    assert components(dogmatic.cumulative_fusion(uncertain)) == pytest.approx(components(dogmatic))
+    assert components(uncertain.cumulative_fusion(dogmatic)) == pytest.approx(components(dogmatic))
+
+
+def test_cumulative_fusion_of_two_dogmatic_opinions_case_2():
+    A = BinomialOpinion(1, 0, 0, base_rate=0.2)
+    B = BinomialOpinion(0, 1, 0, base_rate=0.6)
+    # Default gamma_A = gamma_B = 0.5.
+    assert components(A.cumulative_fusion(B)) == pytest.approx((0.5, 0.5, 0, 0.4))
+    # gamma_A = 0.75: b = 0.75*1, d = 0.25*1, a = 0.75*0.2 + 0.25*0.6.
+    assert components(A.cumulative_fusion(B, gamma=0.75)) == pytest.approx((0.75, 0.25, 0, 0.3))
+    with pytest.raises(ValueError):
+        A.cumulative_fusion(B, gamma=1.5)
+
+
+def test_cumulative_fusion_is_commutative():
+    A = BinomialOpinion(0.55, 0.21, 0.24, base_rate=0.28)
+    B = BinomialOpinion(0.16, 0.64, 0.20, base_rate=0.82)
+    assert components(A.cumulative_fusion(B)) == pytest.approx(components(B.cumulative_fusion(A)))
+
+
+@pytest.mark.parametrize(("r1", "s1", "r2", "s2"), [(0, 0, 3, 1), (4, 0, 0, 6), (2.5, 1, 7, 3)])
+def test_cumulative_fusion_adds_evidence(r1, s1, r2, s2):
+    # Book Section 12.3: cumulative fusion is the same as adding the evidence.
+    fused = BinomialOpinion.from_evidence(r1, s1).cumulative_fusion(BinomialOpinion.from_evidence(r2, s2))
+    assert components(fused) == pytest.approx(components(BinomialOpinion.from_evidence(r1 + r2, s1 + s2)))
+
+
+def test_cumulative_fusion_base_rate_is_evidence_weighted():
+    # Book Section 12.3.1: unequal base rates fuse to the evidence-weighted average.
+    # A has 8 observations, B has 2: a = (8*0.2 + 2*0.7) / 10 = 0.3.
+    fused = BinomialOpinion.from_evidence(6, 2, base_rate=0.2).cumulative_fusion(
+        BinomialOpinion.from_evidence(1, 1, base_rate=0.7))
+    assert fused.base_rate == pytest.approx(0.3)
+    assert fused.to_evidence() == pytest.approx((7, 3))
