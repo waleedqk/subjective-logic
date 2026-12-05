@@ -1,106 +1,105 @@
 import math
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Annotated, Union
+from decimal import Decimal
+from typing import Union
+
+# Floating-point noise tolerance (not a modelling choice).
+# Operators can land a hair outside [0, 1] (e.g. u = -1e-30) or a hair away from an
+# exact 0 or 1. Values within this distance are treated as that bound.
+# It is far below any uncertainty finite evidence can realistically give
+# (u = W / (W + r + s) = 1e-12 needs r + s ~ 2e12), so a small but real uncertainty
+# is never mistaken for a dogmatic opinion (Book Section 2.1: finite evidence => u > 0).
+ZERO_TOLERANCE = Decimal("1e-12")
+
+# How far b + d + u may be from 1 for values typed in by a user (e.g. 0.33, 0.33, 0.34).
+SUM_TOLERANCE = Decimal("1e-5")
+
 
 class BinomialOpinion:
     """
-    Represents a binomial opinion in subjective logic.
-    """
+    A binomial opinion w = (b, d, u, a) in subjective logic (Book Section 3.2):
+    belief b, disbelief d and uncertainty u with b + d + u = 1, and base rate a.
 
-    belief: Annotated[int | float, "The belief value."]
-    disbelief: Annotated[int | float, "The disbelief value."]
-    uncertainty: Annotated[int | float, "The uncertainty value."]
-    base_rate: Annotated[int | float, " The base rate (a priori probability)."]    
+    Opinions are read-only: a new opinion only comes from the constructor or from an
+    operator (fusion, discounting), so it can never be made invalid by hand.
+    """
 
     def __init__(self, belief, disbelief, uncertainty, base_rate=0.5):
         """
-        Initializes a BinomialOpinion instance.
-
         Args:
-            belief (float): The belief component of the opinion.
-            disbelief (float): The disbelief component of the opinion.
-            uncertainty (float): The uncertainty component of the opinion.
-            base_rate (float): The base rate (default 0.5).
+            belief (float): b, in [0, 1].
+            disbelief (float): d, in [0, 1].
+            uncertainty (float): u, in [0, 1].
+            base_rate (float): a, the prior probability, in [0, 1] (default 0.5).
+
+        Raises:
+            ValueError: If a value is outside [0, 1] or b + d + u != 1.
         """
-
-        self._belief = None
-        self._disbelief = None
-        self._uncertainty = None
-        self._base_rate = None
-
-        self.float_precision = 6
-
-        self.set_param('belief', belief)
-        self.set_param('disbelief', disbelief)
-        self.set_param('uncertainty', uncertainty)
-        self.set_param('base_rate', base_rate)
+        self._belief = self._to_unit_decimal("belief", belief)
+        self._disbelief = self._to_unit_decimal("disbelief", disbelief)
+        self._uncertainty = self._to_unit_decimal("uncertainty", uncertainty)
+        self._base_rate = self._to_unit_decimal("base_rate", base_rate)
         self.validate_opinion()
 
-    def set_param(self, attribute, value):
-        """
-        Set the value of a parameter of the opinion object.
-        """
-        # 1.000000 means we want to keep up to 6 decimal places.
-        value = Decimal(value).quantize(Decimal("1.000000"), rounding=ROUND_HALF_UP)
-        setattr(self, f'_{attribute}', self._validate_value(self._set_to_zero_if_close(value, n_decimal_places=6)))
-
-
-    def _set_to_zero_if_close(self, value, n_decimal_places=6):
-        # Threshold for closeness to zero
-        threshold = Decimal(10) ** (-n_decimal_places)
-        if abs(value) < threshold:
-            return Decimal(0)
-        else:
-            return value
-        
-    def _validate_value(self, value):
-        # Validate that the input is a Decimal between 0 and 1
-        if not isinstance(value, Decimal):
-            raise ValueError("Value must be a Decimal.")
-        if not Decimal(0) <= value <= Decimal(1):
-            raise ValueError("Value must be between 0 and 1.")
+    @staticmethod
+    def _to_unit_decimal(name, value):
+        """Convert value to Decimal (full precision, no rounding) and check it is in [0, 1]."""
+        value = Decimal(value)
+        # Snap floating-point noise just outside [0, 1] back onto the bound.
+        if -ZERO_TOLERANCE <= value < 0:
+            value = Decimal(0)
+        if 1 < value <= 1 + ZERO_TOLERANCE:
+            value = Decimal(1)
+        if not 0 <= value <= 1:
+            raise ValueError(f"{name} must be between 0 and 1, got {value}.")
         return value
 
     def validate_opinion(self):
         """
-        Validates the opinion to ensure the sum of belief, disbelief, and uncertainty equals 1.
-        Raises an exception if the validation fails.
+        Check the additivity requirement b + d + u = 1 (Book Eq 3.1).
+
+        Raises:
+            ValueError: If the sum is further than SUM_TOLERANCE from 1.
         """
         total = self._belief + self._disbelief + self._uncertainty
-        if not (Decimal("0.99999") <= total <= Decimal("1.00001")):  # Allows a small margin for floating-point errors
+        if abs(total - 1) > SUM_TOLERANCE:
             raise ValueError(f"The sum of belief({self.belief}), disbelief({self.disbelief}), and uncertainty({self.uncertainty}) must equal 1 != {total}.")
+
+    # Read-only components. There are deliberately no setters (see class docstring).
 
     @property
     def belief(self):
-        return round(float(self._belief), self.float_precision)
-
-    @belief.setter
-    def belief(self, value):
-        self.set_param('belief', value)
+        return float(self._belief)
 
     @property
     def disbelief(self):
-        return  round(float(self._disbelief), self.float_precision)
-
-    @disbelief.setter
-    def disbelief(self, value):
-        self.set_param('disbelief', value)
+        return float(self._disbelief)
 
     @property
     def uncertainty(self):
-        return  round(float(self._uncertainty), self.float_precision)
-
-    @uncertainty.setter
-    def uncertainty(self, value):
-        self.set_param('uncertainty', value)
+        return float(self._uncertainty)
 
     @property
     def base_rate(self):
-        return  round(float(self._base_rate), self.float_precision)
+        return float(self._base_rate)
 
-    @base_rate.setter
-    def base_rate(self, value):
-        self.set_param('base_rate', value)
+    # Special opinions (Book Section 3.2, Table 3.2).
+
+    @classmethod
+    def vacuous(cls, base_rate=0.5):
+        """The vacuous opinion (0, 0, 1, a): no evidence at all. Its projected probability is a."""
+        return cls(0, 0, 1, base_rate)
+
+    def is_vacuous(self):
+        """True if u = 1 (total uncertainty, b = d = 0)."""
+        return self._uncertainty >= 1 - ZERO_TOLERANCE
+
+    def is_dogmatic(self):
+        """True if u = 0 (no uncertainty: b + d = 1). Only infinite evidence gives this."""
+        return self._uncertainty <= ZERO_TOLERANCE
+
+    def is_absolute(self):
+        """True if b = 1 (TRUE) or d = 1 (FALSE). Absolute opinions are also dogmatic."""
+        return self._belief >= 1 - ZERO_TOLERANCE or self._disbelief >= 1 - ZERO_TOLERANCE
 
     def to_json(self):
         """
@@ -161,39 +160,73 @@ class BinomialOpinion:
         # Convert to float before returning
         return float(probability)
     
+    @staticmethod
+    def _check_evidence_value(name, value, allow_zero=True):
+        """Evidence values are real numbers (Book Section 3.4); bool is rejected even though it is an int."""
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"'{name}' must be a finite real number, got {value!r}.")
+        if value < 0 or (value == 0 and not allow_zero):
+            raise ValueError(f"'{name}' must be {'non-negative' if allow_zero else 'positive'}, got {value!r}.")
+
     @classmethod
     def from_evidence(cls, r, s, base_rate=0.5, W=2):
         """
-        Get a binomial opinion based on positive and negative evidence.
+        Map evidence to a binomial opinion (Book Definition 3.3, Eq 3.11).
+
+            b = r / (W + r + s)
+            d = s / (W + r + s)
+            u = W / (W + r + s)
+
+        No evidence (r = s = 0) gives the vacuous opinion (0, 0, 1, a). Finite evidence
+        always gives u > 0: only infinite evidence makes an opinion dogmatic.
 
         Args:
-            r (int): Positive evidence. Must be a positive integer.
-            s (int): Negative evidence. Must be a positive integer.
-            a (float): Base rate, default is 0.5.
-            W (float): Non-informative prior weight, default is 2.
-        
-        Returns:
-            BinomialOpinion: An instance of BinomialOpinion initialized from evidence.
+            r (float): Positive evidence, a real number >= 0.
+            s (float): Negative evidence, a real number >= 0.
+            base_rate (float): Base rate a, default 0.5.
+            W (float): Non-informative prior weight, > 0. The default 2 makes the vacuous
+                opinion with a = 1/2 match the uniform Beta(1, 1) (Book Section 3.5.2).
 
         Raises:
-            ValueError: If 'r' or 's' are non-negative integer.
+            ValueError: If r or s is negative, W is not positive, or any of them is not a finite real number.
         """
-        
-        # Validate that r and s are positive integers
-        if not isinstance(r, int) or r < 0:
-            raise ValueError("Positive evidence 'r' must be a non-negative integer.")
-        if not isinstance(s, int) or s < 0:
-            raise ValueError("Negative evidence 's' must be a non-negative integer.")
-            
-        denominator = Decimal(r) + Decimal(s) + Decimal(W)
-        belief = Decimal(r) / denominator
-        disbelief = Decimal(s) / denominator
-        uncertainty = Decimal(W) / denominator
+        cls._check_evidence_value("r", r)
+        cls._check_evidence_value("s", s)
+        cls._check_evidence_value("W", W, allow_zero=False)
 
-        # Create a new instance of BinomialOpinion using the calculated values
-        return cls(float(belief), float(disbelief), float(uncertainty), base_rate)
+        r, s, W = Decimal(r), Decimal(s), Decimal(W)
+        total = W + r + s
+        return cls(r / total, s / total, W / total, base_rate)
 
-    
+    def to_evidence(self, W=2):
+        """
+        Map the opinion back to evidence (r, s): the inverse of from_evidence (Book Definition 3.3, Eq 3.11).
+
+            u != 0:  r = W * b / u,  s = W * d / u
+            u == 0:  r = b * inf,    s = d * inf
+
+        A dogmatic opinion (u = 0) stands for infinite evidence (a Dirac delta PDF). Its
+        component is inf where the belief (or disbelief) is positive, and 0.0 where it is 0,
+        which avoids the floating-point 0 * inf = nan.
+
+        Args:
+            W (float): Non-informative prior weight, > 0, default 2. Use the same W as from_evidence.
+
+        Returns:
+            tuple[float, float]: (r, s).
+        """
+        self._check_evidence_value("W", W, allow_zero=False)
+
+        if self.is_dogmatic():
+            r = math.inf if self._belief > 0 else 0.0
+            s = math.inf if self._disbelief > 0 else 0.0
+            return r, s
+
+        W = Decimal(W)
+        r = W * self._belief / self._uncertainty
+        s = W * self._disbelief / self._uncertainty
+        return float(r), float(s)
+
     def __str__(self):
         """
         Returns a string representation of the binomial opinion.
@@ -207,75 +240,123 @@ class BinomialOpinion:
     def __repr__(self):
         return f"BinomialOpinion(belief={float(self.belief)}, disbelief={float(self.disbelief)}, uncertainty={float(self.uncertainty)}, base_rate={float(self.base_rate)})"    
 
-    def cumulative_fusion(self, other: "BinomialOpinion"):
+    def cumulative_fusion(self, other: "BinomialOpinion", gamma=0.5):
         """
-        Performs cumulative fusion with another BinomialOpinion object.
-        
-        :param other: Another BinomialOpinion object to fuse with
-        :return: A new BinomialOpinion object representing the fused opinion
+        Aleatory cumulative belief fusion, A-CBF (Book Section 12.3.1, Definition 12.5).
 
-        Assume a long-term opinion about agent X, is calculated based on previous observations within a time window. 
-        And newly observed evidences forms a short-term opinion just on that window.
-        The updated BinomialOpinion is now over the entire time period vis the cumulative fusion opinion.
+        Use it when the two opinions rest on different (independent) evidence, for example a
+        long-term opinion and a new observation window. It is the same as adding up the
+        evidence: from_evidence(r1, s1) fused with from_evidence(r2, s2) has the (b, d, u)
+        of from_evidence(r1 + r2, s1 + s2). A vacuous opinion is the neutral element.
+
+        Args:
+            other: The opinion to fuse with (self is A, other is B).
+            gamma: Only used when both opinions are dogmatic (Case II): the relative weight
+                gamma_A of self, so gamma_B = 1 - gamma. The default 0.5 weighs both equally.
+                When fusing more than two dogmatic opinions one after another, pass the
+                accumulated relative weight to keep the fusion associative.
+
+        Returns:
+            BinomialOpinion: The fused opinion.
         """
-        # Eq: 12.14
+        bA, dA, uA, aA = self._belief, self._disbelief, self._uncertainty, self._base_rate
+        bB, dB, uB, aB = other._belief, other._disbelief, other._uncertainty, other._base_rate
 
-        # Check for the edge case where both uncertainties are zero, which would cause division by zero
-        if self._uncertainty == 0 and other._uncertainty == 0:
-            raise ValueError("Cumulative fusion is undefined when both uncertainties are zero.")
-            # TODO: Add Eq: 12.15 from book for this case
+        # Case II: both opinions are dogmatic (u = 0), so the Case I formulas divide by zero.
+        # The book defines this case as the limit u_A, u_B -> 0: a gamma-weighted average.
+        if self.is_dogmatic() and other.is_dogmatic():
+            if not 0 <= gamma <= 1:
+                raise ValueError(f"gamma must be between 0 and 1, got {gamma}.")
+            gamma_A = Decimal(gamma)
+            gamma_B = 1 - gamma_A
+            b = gamma_A * bA + gamma_B * bB
+            d = gamma_A * dA + gamma_B * dB
+            a = gamma_A * aA + gamma_B * aB
+            return BinomialOpinion(b, d, 0, a)
 
-        # Calculate the fused belief, disbelief, uncertainty, and base rate
-        denominator = self._uncertainty + other._uncertainty - (self._uncertainty * other._uncertainty)
-        belief = ((self._belief * other._uncertainty) + (other._belief * self._uncertainty)) / denominator
-        disbelief = ((self._disbelief * other._uncertainty) + (other._disbelief * self._uncertainty)) / denominator
-        uncertainty = (self._uncertainty * other._uncertainty) / denominator
+        # Case I: at least one opinion has uncertainty.
+        denominator = uA + uB - uA * uB
+        b = (bA * uB + bB * uA) / denominator
+        d = (dA * uB + dB * uA) / denominator
+        u = (uA * uB) / denominator
 
-
-        # Check for the special case where both As are 1
-        if self._uncertainty == 1 and other._uncertainty == 1:
-            base_rate = (self._base_rate + other._base_rate) / 2
+        # Base rate: the evidence-weighted average of the two base rates (Book Section 12.3.1).
+        # With both opinions vacuous there is no evidence to weigh by (the formula is 0/0),
+        # so the book uses the plain average.
+        if self.is_vacuous() and other.is_vacuous():
+            a = (aA + aB) / 2
         else:
-            base_rate = ((self._base_rate * other._uncertainty) + (other._base_rate * self._uncertainty) - ((self._base_rate + other._base_rate) * self._uncertainty * other._uncertainty)) / \
-                        (self._uncertainty + other._uncertainty - (2 * self._uncertainty * other._uncertainty))
-        
-        return BinomialOpinion(float(belief), float(disbelief), float(uncertainty), float(base_rate))
-    
+            a = (aA * uB + aB * uA - (aA + aB) * uA * uB) / (uA + uB - 2 * uA * uB)
+
+        return BinomialOpinion(b, d, u, a)
 
     def trust_discounting(self, other: "BinomialOpinion"):
         """
-        Performs trust discounting with another opinion object.
+        Probability-sensitive trust discounting (Book Section 14.3, Definition 14.6, Eq 14.6).
 
-        The discounting operator combines A's trust in B, and B's opinion about X. Then to derive A's opinion about X, the discounting operator is used:
+        self is A's trust opinion about source B, and other is B's opinion about X. The result is
+        A's derived opinion about X: B's belief and disbelief are scaled by how much A trusts B,
+        measured by the projected probability P of the trust opinion. The rest becomes uncertainty.
+
+            P = b_trust + a_trust * u_trust
+            b = P * b_B
+            d = P * d_B
+            u = 1 - P * (b_B + d_B)
+            a = a_B
+
+        Full trust (P = 1) returns B's opinion. Full distrust (P = 0) returns a vacuous opinion.
+        Vacuous trust gives P = a_trust, so the trust base rate still matters (Book Section 14.3.3).
+
+        Args:
+            other: B's opinion about X.
+
+        Returns:
+            BinomialOpinion: A's derived opinion about X.
         """
+        # Use the internal Decimal values; going through float would lose precision.
+        P = self._belief + self._base_rate * self._uncertainty
+        b = P * other._belief
+        d = P * other._disbelief
+        u = 1 - P * (other._belief + other._disbelief)
+        # The base rate is B's, about X. A's trust base rate only enters through P.
+        a = other._base_rate
 
-        # Eq: 14.6
-        # Calculate the discounted belief, disbelief, and uncertainty using Decimal
-        belief = Decimal(self.probability()) * other._belief
-        disbelief = Decimal(self.probability()) * other._disbelief
-        uncertainty = Decimal(1) - belief - disbelief
-        base_rate = other._base_rate
+        return BinomialOpinion(b, d, u, a)
 
-        # Convert the results to float before creating the new BinomialOpinion
-        return BinomialOpinion(float(belief), float(disbelief), float(uncertainty), float(base_rate))
-
-    def average_fusion(self, other: "BinomialOpinion"):  
+    def average_fusion(self, other: "BinomialOpinion"):
         """
-        Performs average fusion with another opinion object.
+        Averaging belief fusion, ABF (Book Section 12.4).
 
-        Based on two opinions W_A_X (Opinion of A about X) and W_B_X (Opinion of B about X). The average fusion, i.e., the averaged opinion, of these two opinions is calculated as follows:
+        Use it when the two opinions may rest on the same (dependent) evidence, for example
+        two sources that observed the same thing. ABF is idempotent (fusing an opinion with
+        itself returns it) but has no neutral element: even a vacuous opinion carries equal
+        weight and pulls the result towards more uncertainty (Book Section 12.1.2).
+
+        Args:
+            other: The opinion to fuse with (self is A, other is B).
+
+        Returns:
+            BinomialOpinion: The fused opinion.
         """
-       
-        if self._uncertainty == 0 and other._uncertainty == 0:
-            raise ValueError("Cumulative fusion is undefined when both uncertainties are zero.")
-            # TODO: Add Eq: 12.19 from book for this case
-       
-        if self._uncertainty != 0 or other._uncertainty != 0:
-            belief = ((self._belief * other._uncertainty) + (other._belief * self._uncertainty)) / (self._uncertainty + other._uncertainty)
-            disbelief = ((self._disbelief * other._uncertainty) + (other._disbelief * self._uncertainty)) / (self._uncertainty + other._uncertainty)
-            uncertainty = (2 * self._uncertainty * other._uncertainty) / (self._uncertainty + other._uncertainty)
-            base_rate = (self._base_rate + other._base_rate) / 2
+        bA, dA, uA, aA = self._belief, self._disbelief, self._uncertainty, self._base_rate
+        bB, dB, uB, aB = other._belief, other._disbelief, other._uncertainty, other._base_rate
 
-        return BinomialOpinion(float(belief), float(disbelief), float(uncertainty), float(base_rate))
+        # Case II: both opinions are dogmatic (u = 0), so the Case I formulas divide by zero.
+        # Book Eq 12.19: a gamma-weighted average, where for dogmatic arguments
+        # gamma_A = gamma_B = 0.5. ABF is not associative, so no gamma argument is needed.
+        if self.is_dogmatic() and other.is_dogmatic():
+            b = (bA + bB) / 2
+            d = (dA + dB) / 2
+            a = (aA + aB) / 2
+            return BinomialOpinion(b, d, 0, a)
+
+        # Case I: at least one opinion has uncertainty.
+        b = (bA * uB + bB * uA) / (uA + uB)
+        d = (dA * uB + dB * uA) / (uA + uB)
+        u = (2 * uA * uB) / (uA + uB)
+        # Base rate: the plain average, not weighted by uncertainty (Book Section 12.4).
+        a = (aA + aB) / 2
+
+        return BinomialOpinion(b, d, u, a)
 
 # TODO: Weighted Belief Fusion (Eq: 12.22)
